@@ -1,0 +1,5 @@
+# built artifacts + generated cert — the source + build.sh/gen-cert.sh are the demo
+app
+app.mfl
+server.crt
+server.key

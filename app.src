@@ -1,0 +1,62 @@
+// A links REST API backed by MongoDB (pure-MFL wire client, pooled for
+// concurrency safety), served over native TLS via serve_tls.
+// Routes: POST /links, GET /links, DELETE /links/{id}
+
+func list_links(req) (res) {
+	c := mongo_acquire()
+	docs := mfindall(c, "demo", "links")
+	mongo_release(c)
+	res = ok_json(docs)
+}
+
+func create_link(req) (res) {
+	url, uerr := json_get(req.body, ".url")
+	if len(uerr) > 0 {
+		res = bad_request("{\"error\":\"missing url field\"}")
+		return
+	}
+	title, terr := json_get(req.body, ".title")
+	if len(terr) > 0 {
+		title = "\"\""
+	}
+	// json_get returns string values quoted — strip the quotes
+	cleanUrl := substr(url, 1, len(url) - 1)
+	cleanTitle := substr(title, 1, len(title) - 1)
+
+	doc := bson_new()
+	doc = bson_str(doc, "url", cleanUrl)
+	doc = bson_str(doc, "title", cleanTitle)
+
+	c := mongo_acquire()
+	ok := mins(c, "demo", "links", bson_finish(doc))
+	mongo_release(c)
+	if ok == 0 {
+		res = bad_request("{\"error\":\"insert failed\"}")
+		return
+	}
+	res = created("{\"url\":\"" + cleanUrl + "\",\"title\":\"" + cleanTitle + "\"}")
+}
+
+func delete_link(req, id) (res) {
+	c := mongo_acquire()
+	n := mdelid(c, "demo", "links", id)
+	mongo_release(c)
+	res = ok_json("{\"deleted\":" + str(n) + "}")
+}
+
+func handle(router, req) (res) {
+	if req.method == "DELETE" && has_prefix(req.path, "/links/") {
+		id := substr(req.path, 7, len(req.path))
+		res = delete_link(req, id)
+		return
+	}
+	res = dispatch(router, req)
+}
+
+func main() {
+	mongo_pool_init(4, "127.0.0.1", 27019, "", "")
+	r := new_router()
+	route(r, "GET", "/links", func(req) { return list_links(req) })
+	route(r, "POST", "/links", func(req) { return create_link(req) })
+	serve_tls(8444, "server.crt", "server.key", func(req) { return handle(r, req) })
+}
